@@ -12,6 +12,7 @@ def get_expense_accounts():
 		filters={
 			"company": company,
 			"is_group": 0,
+			"disabled": 0,
 			"root_type": "Expense"
 		},
 		fields=["name"],
