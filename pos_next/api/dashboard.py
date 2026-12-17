@@ -36,6 +36,9 @@ def get_day_book(filters=None):
 
 	filters = parse_filters(filters)
 
+	if filters.get("is_console"):
+		filters["pos_only"] = 0
+
 	return {
 		"kpis": get_kpis(filters),
 		"trend": get_trend(filters),
@@ -76,6 +79,18 @@ def parse_filters(filters):
 	if filters["from_date"] > filters["to_date"]:
 		filters["from_date"], filters["to_date"] = filters["to_date"], filters["from_date"]
 
+	restricted_roles = {"POS User", "POSNext Cashier"}
+	user_roles = set(frappe.get_roles())
+
+	if (
+		frappe.session.user != "Administrator"
+		and "System Manager" not in user_roles
+		and restricted_roles.intersection(user_roles)
+	):
+		max_allowed_date = add_days(getdate(nowdate()).replace(day=1), -1)
+		if filters["from_date"] > max_allowed_date or filters["to_date"] > max_allowed_date:
+			frappe.throw(_("You can only view data through the end of last month."))
+
 	# POS-only is the default view; the owner can widen it to all invoices.
 	filters["pos_only"] = cint(filters.get("pos_only", 1))
 
@@ -112,8 +127,14 @@ def get_si_conditions(filters, alias="si", date_field="posting_date"):
 		f"{alias}.{date_field} BETWEEN %(from_date)s AND %(to_date)s",
 	]
 
-	if filters.get("pos_only"):
+	# if filters.get("pos_only"):
+	# 	conditions.append(f"{alias}.is_pos = 1")
+	if filters.get("is_console"):
+		conditions.append(f"{alias}.is_pos = 0")
+
+	elif filters.get("pos_only"):
 		conditions.append(f"{alias}.is_pos = 1")
+	
 
 	if filters.get("company"):
 		conditions.append(f"{alias}.company = %(company)s")
@@ -182,6 +203,7 @@ def get_kpis(filters):
 		(_("Gross Sales"), "gross_sales", "Currency", "positive"),
 		(_("Returns"), "returns_amount", "Currency", "negative"),
 		(_("Net Sales"), "net_sales", "Currency", "primary"),
+		(_("Console Sales"), "console_sales", "Currency", "primary"),
 		(_("Discount"), "total_discount", "Currency", "warning"),
 		(_("Tax"), "total_tax", "Currency", "neutral"),
 		(_("Write Off"), "write_off", "Currency", "warning"),
@@ -195,6 +217,18 @@ def get_kpis(filters):
 		(_("POS Expense"), "pos_expense", "Currency", "negative"),
 		(_("Purchase"), "purchase", "Currency", "neutral"),
 	]
+	if filters.get("pos_only"):
+		current["console_sales"] = 0
+		previous["console_sales"] = 0
+	else:
+		console_filters = filters.copy()
+		console_filters["pos_only"] = 0
+		console_filters["is_console"] = 1
+
+		current["console_sales"] = get_invoice_totals(console_filters)["net_sales"]
+		previous["console_sales"] = get_invoice_totals(
+			get_previous_period(console_filters)
+		)["net_sales"]	
 
 	kpis = []
 	for label, key, fieldtype, tone in spec:
