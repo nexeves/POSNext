@@ -202,11 +202,11 @@ def get_kpis(filters):
 	spec = [
 		(_("Gross Sales"), "gross_sales", "Currency", "positive"),
 		(_("Returns"), "returns_amount", "Currency", "negative"),
-		(_("Net Sales"), "net_sales", "Currency", "primary"),
-		(_("Console Sales"), "console_sales", "Currency", "primary"),
 		(_("Discount"), "total_discount", "Currency", "warning"),
 		(_("Tax"), "total_tax", "Currency", "neutral"),
 		(_("Write Off"), "write_off", "Currency", "warning"),
+		(_("Net Sales"), "net_sales", "Currency", "primary"),
+		(_("Console Sales"), "console_sales", "Currency", "primary"),
 		(_("Invoices"), "invoice_count", "Int", "neutral"),
 		(_("Returns Count"), "return_count", "Int", "negative"),
 		(_("Avg Ticket"), "avg_ticket", "Currency", "primary"),
