@@ -1351,13 +1351,6 @@ def submit_invoice(invoice=None, data=None):
 		if doctype == "Sales Invoice":
 			invoice_doc.update_stock = 1
 
-		# For return invoices, set update_outstanding_for_self = 0
-		# This ensures the GL entry's against_voucher points to the original invoice,
-		# which properly reduces the original invoice's outstanding amount and
-		# sets its status to "Credit Note Issued"
-		if invoice_doc.get("is_return") and invoice_doc.get("return_against"):
-			invoice_doc.update_outstanding_for_self = 0
-
 		# Copy accounting dimensions from POS Profile if not already set
 		if pos_profile and not invoice_doc.get("branch"):
 			try:
@@ -1478,6 +1471,21 @@ def submit_invoice(invoice=None, data=None):
 			if not allow_credit_sale:
 				frappe.throw(_("Credit sales are not enabled for this POS Profile."))
 			invoice_doc.flags.pos_next_credit_sale = 1
+
+		# Return invoices: decide where the credit note's receivable posts
+		# (same rule ERPNext applies to non-POS returns, which it skips for is_pos).
+		# - Original still owes at least the return amount → post against the original
+		#   (update_outstanding_for_self = 0) so it reduces that debt.
+		# - Otherwise (fully/mostly paid) → post against the return itself
+		#   (update_outstanding_for_self = 1) so the return holds the real credit
+		#   that "Redeem Customer Credit" reads.
+		if invoice_doc.get("is_return") and invoice_doc.get("return_against"):
+			invoice_doc.calculate_taxes_and_totals()
+			original_outstanding = flt(
+				frappe.db.get_value("Sales Invoice", invoice_doc.return_against, "outstanding_amount")
+			)
+			return_amount = abs(flt(invoice_doc.rounded_total or invoice_doc.grand_total))
+			invoice_doc.update_outstanding_for_self = 1 if return_amount > original_outstanding else 0
 
 		# Save before submit
 		invoice_doc.flags.ignore_permissions = True
