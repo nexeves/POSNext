@@ -39,6 +39,7 @@ pos_next.day_book.PRESETS = [
 pos_next.day_book.POSDayBook = class POSDayBook {
 	constructor(page) {
 		this.page = page;
+		this.hide_purchase_and_item_sales = this.is_restricted_user();
 		this.controls = {};
 		this.charts = {};
 		this.request_id = 0;
@@ -253,6 +254,13 @@ pos_next.day_book.POSDayBook = class POSDayBook {
 			this.$container.find(`.pdb-preset[data-preset="${match.key}"]`).addClass("active");
 		}
 	}
+		is_restricted_user() {
+		// has_role() is always true for Administrator, so Administrator is never restricted.
+			if (frappe.session.user === "Administrator") return false;
+
+			const roles = frappe.user_roles || (frappe.boot.user && frappe.boot.user.roles) || [];
+			return roles.includes("POS User") || roles.includes("POSNext Cashier");
+	}
 
 	get_value(fieldname) {
 		const control = this.controls[fieldname];
@@ -310,14 +318,19 @@ pos_next.day_book.POSDayBook = class POSDayBook {
 	render_kpis(kpis) {
 		this.$kpis.empty();
 
-		kpis.forEach((kpi) => {
-			const $tile = $(`
-				<div class="pdb-kpi pdb-tone-${kpi.tone}" data-key="${kpi.key}">
-					<div class="pdb-kpi-label">${frappe.utils.escape_html(kpi.label)}</div>
-					<div class="pdb-kpi-value">${this.format_value(kpi.value, kpi.fieldtype)}</div>
-					<div class="pdb-kpi-delta">${this.delta_html(kpi)}</div>
-				</div>
-			`).appendTo(this.$kpis);
+		// kpis.forEach((kpi) => {
+			const visible_kpis = this.hide_purchase_and_item_sales
+    			? kpis.filter((kpi) => kpi.key !== "purchase")
+    			: kpis;
+
+			visible_kpis.forEach((kpi) => {
+				const $tile = $(`
+					<div class="pdb-kpi pdb-tone-${kpi.tone}" data-key="${kpi.key}">
+						<div class="pdb-kpi-label">${frappe.utils.escape_html(kpi.label)}</div>
+						<div class="pdb-kpi-value">${this.format_value(kpi.value, kpi.fieldtype)}</div>
+						<div class="pdb-kpi-delta">${this.delta_html(kpi)}</div>
+					</div>
+				`).appendTo(this.$kpis);
 
 			$tile.on("click", () => this.drill_down(kpi.key));
 		});
@@ -351,12 +364,18 @@ pos_next.day_book.POSDayBook = class POSDayBook {
 
 	drill_down(key) {
 		const filters = this.get_filters();
+
+		if (key === "console_sales" && filters.pos_only) {
+    		frappe.msgprint(__("Turn off POS Transactions Only to view Console Sales."));
+    		return;
+		}
 		const route_filters = {
 			docstatus: 1,
 			posting_date: ["between", [filters.from_date, filters.to_date]],
 		};
 
 		if (filters.pos_only) route_filters.is_pos = 1;
+		if (key === "console_sales") route_filters.is_pos = 0;
 		if (filters.company) route_filters.company = filters.company;
 		if (filters.cost_center) route_filters.cost_center = filters.cost_center;
 		if (filters.pos_profile) route_filters.pos_profile = filters.pos_profile;
@@ -445,7 +464,7 @@ pos_next.day_book.POSDayBook = class POSDayBook {
 				formatTooltipY: (value) => format_currency(value, this.currency),
 			},
 		});
-
+		if (!this.hide_purchase_and_item_sales) {
 		this.make_chart("top_items", __("Top Items"), "", {
 			data: {
 				labels: data.top_items.slice(0, 10).map((i) => i.label),
@@ -472,6 +491,7 @@ pos_next.day_book.POSDayBook = class POSDayBook {
 				formatTooltipY: (value) => format_currency(value, this.currency),
 			},
 		});
+	}
 	}
 
 	make_chart(key, title, extra_class, options) {
@@ -702,6 +722,7 @@ pos_next.day_book.POSDayBook = class POSDayBook {
 
 	render_analysis(data) {
 		this.$analysis.empty();
+		if (this.hide_purchase_and_item_sales) return;
 
 		const money = (value) => format_currency(value, this.currency);
 		const qty = (value) => format_number(value, null, 2);
